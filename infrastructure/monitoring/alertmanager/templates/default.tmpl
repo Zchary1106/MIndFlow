@@ -1,0 +1,67 @@
+{{ define "slack.title" }}
+[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .GroupLabels.alertname }}
+{{ end }}
+
+{{ define "slack.text" }}
+{{ range .Alerts }}
+*Alert:* {{ .Annotations.summary }}
+*Description:* {{ .Annotations.description }}
+*Severity:* {{ .Labels.severity }}
+*Service:* {{ .Labels.job }}
+{{ if .Labels.instance }}*Instance:* {{ .Labels.instance }}{{ end }}
+*Started:* {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+{{ if .EndsAt }}*Ended:* {{ .EndsAt.Format "2006-01-02 15:04:05 MST" }}{{ end }}
+---
+{{ end }}
+{{ end }}
+
+{{ define "pagerduty.description" }}
+{{ range .Alerts }}{{ .Annotations.summary }}{{ end }}
+{{ end }}
+
+{{ define "pagerduty.firing" }}
+{{ range .Alerts.Firing }}
+- {{ .Annotations.summary }}: {{ .Annotations.description }}
+{{ end }}
+{{ end }}
+
+{{ define "email.html" }}
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    .alert { padding: 15px; margin: 10px 0; border-radius: 5px; }
+    .critical { background-color: #f8d7da; border: 1px solid #f5c6cb; }
+    .warning { background-color: #fff3cd; border: 1px solid #ffeeba; }
+    .resolved { background-color: #d4edda; border: 1px solid #c3e6cb; }
+    .label { font-weight: bold; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    th { background-color: #f2f2f2; }
+  </style>
+</head>
+<body>
+  <h2>{{ .Status | toUpper }} Alerts</h2>
+  
+  {{ range .Alerts }}
+  <div class="alert {{ if eq $.Status "resolved" }}resolved{{ else }}{{ .Labels.severity }}{{ end }}">
+    <h3>{{ .Annotations.summary }}</h3>
+    <table>
+      <tr><th>Description</th><td>{{ .Annotations.description }}</td></tr>
+      <tr><th>Severity</th><td>{{ .Labels.severity }}</td></tr>
+      <tr><th>Service</th><td>{{ .Labels.job }}</td></tr>
+      {{ if .Labels.instance }}<tr><th>Instance</th><td>{{ .Labels.instance }}</td></tr>{{ end }}
+      <tr><th>Started</th><td>{{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}</td></tr>
+      {{ if .EndsAt }}<tr><th>Ended</th><td>{{ .EndsAt.Format "2006-01-02 15:04:05 MST" }}</td></tr>{{ end }}
+    </table>
+  </div>
+  {{ end }}
+  
+  <p style="margin-top: 20px; color: #666;">
+    <a href="https://grafana.enterprise-ai.example.com">View in Grafana</a> |
+    <a href="https://alertmanager.enterprise-ai.example.com">Alertmanager</a>
+  </p>
+</body>
+</html>
+{{ end }}

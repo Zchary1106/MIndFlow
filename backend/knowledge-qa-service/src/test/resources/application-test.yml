@@ -1,0 +1,52 @@
+# Test configuration
+spring:
+  profiles:
+    active: test
+    
+  # Use H2 in-memory database for testing
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=MySQL
+    username: sa
+    password:
+    
+  # Disable cloud features
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+      config:
+        enabled: false
+        
+  # Disable Redis for unit tests
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      
+  # Disable RabbitMQ for unit tests
+  rabbitmq:
+    host: localhost
+    port: 5672
+
+# Disable Swagger in tests
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# MyBatis Plus - use stdout logging
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# Disable AI services in tests
+ai-service:
+  mock-enabled: true
+  
+# Logging
+logging:
+  level:
+    root: WARN
+    com.enterprise.knowledge: DEBUG

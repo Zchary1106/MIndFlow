@@ -1,0 +1,26 @@
+# 公共 Redis 配置
+# Data ID: common-redis.yaml
+# Group: DEFAULT_GROUP
+
+spring:
+  data:
+    redis:
+      timeout: 10000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-wait: -1ms
+          max-idle: 8
+          min-idle: 0
+        shutdown-timeout: 100ms
+
+# Redisson 配置
+redisson:
+  config:
+    singleServerConfig:
+      connectionPoolSize: 64
+      connectionMinimumIdleSize: 10
+      connectTimeout: 10000
+      timeout: 3000
+      retryAttempts: 3
+      retryInterval: 1500

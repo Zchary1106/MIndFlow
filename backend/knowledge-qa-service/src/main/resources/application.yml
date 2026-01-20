@@ -1,0 +1,214 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: knowledge-qa-service
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:104.43.56.15:8848}
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:104.43.56.15}:3306/${MYSQL_DATABASE:mindflow}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:971106}
+    type: com.alibaba.druid.pool.DruidDataSource
+    druid:
+      initial-size: 5
+      min-idle: 5
+      max-active: 20
+      max-wait: 60000
+      validation-query: SELECT 1
+
+  # Flyway Database Migration
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: '0'
+    validate-on-migrate: true
+    out-of-order: true
+    repair-on-migrate: true
+    table: flyway_schema_history
+    clean-disabled: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:104.43.56.15}
+      port: 6379
+      password: ${REDIS_PASSWORD:}
+      database: 0
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:104.43.56.15}
+    port: 5672
+    username: ${RABBITMQ_USER:admin}
+    password: ${RABBITMQ_PASSWORD:admin123}
+
+  # Email Configuration for Alerts
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:your-email@gmail.com}
+    password: ${MAIL_PASSWORD:your-app-password}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+# MyBatis Plus
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.enterprise.knowledge.domain.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# MinIO Configuration
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://104.43.56.15:9000}
+  access-key: ${MINIO_ACCESS_KEY:admin}
+  secret-key: ${MINIO_SECRET_KEY:admin123}
+  bucket-name: ${MINIO_BUCKET:documents}
+
+# Milvus Configuration
+milvus:
+  host: ${MILVUS_HOST:104.43.56.15}
+  port: ${MILVUS_PORT:19530}
+  collection-name: document_vectors
+  dimension: 1536  # OpenAI ada-002 / 可调整为其他模型维度
+  index-type: IVF_FLAT
+  metric-type: COSINE
+  top-k: 5
+  enabled: ${MILVUS_ENABLED:false}  # 默认关闭，使用内存向量存储
+
+# RAG Configuration
+rag:
+  top-k: ${RAG_TOP_K:5}  # 检索相似文档数量
+  chunk-size: 1000       # 文本分块大小
+  chunk-overlap: 200     # 分块重叠
+
+# AI Service URLs
+ai-service:
+  embedding-url: ${EMBEDDING_SERVICE_URL:http://localhost:8001}
+  llm-url: ${LLM_SERVICE_URL:http://localhost:8002}
+  mock-enabled: ${AI_MOCK_ENABLED:true}  # 启用 Mock 模式，AI 服务不可用时返回模拟数据
+
+# JWT Configuration
+jwt:
+  secret: your-secret-key-must-be-at-least-256-bits-long-for-HS256-algorithm
+  expiration: 86400000
+
+# Resilience4j Circuit Breaker Configuration
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 30s
+        failureRateThreshold: 50
+        eventConsumerBufferSize: 10
+    instances:
+      aiService:
+        baseConfig: default
+        failureRateThreshold: 60
+        slowCallDurationThreshold: 30s
+        waitDurationInOpenState: 60s
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 30s
+        cancelRunningFuture: true
+
+# Management
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+    mail:
+      enabled: false
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.enterprise.knowledge: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# Springdoc OpenAPI
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  show-actuator: true
+  default-consumes-media-type: application/json
+  default-produces-media-type: application/json
+
+# Alert Email Configuration
+alert:
+  enabled: ${ALERT_ENABLED:true}
+  recipients: ${ALERT_RECIPIENTS:admin@enterprise.com}
+  rate-limit-minutes: 5
+
+# Email Configuration
+email:
+  enabled: ${EMAIL_ENABLED:false}
+
+spring.mail:
+  host: ${MAIL_HOST:smtp.gmail.com}
+  port: ${MAIL_PORT:587}
+  username: ${MAIL_USERNAME:}
+  password: ${MAIL_PASSWORD:}
+  properties:
+    mail:
+      smtp:
+        auth: true
+        starttls:
+          enable: true
+
+# Conversation Configuration
+conversation:
+  max-history: 20
+  ttl-hours: 72
+
+# Rate Limiting Configuration
+rate-limit:
+  enabled: true
+  global:
+    enabled: false  # 全局限流开关，生产环境可开启
+    ip-limit: 100   # 每个IP每秒最大请求数
+    total-limit: 10000  # 全局每秒最大请求数
+    window: 1       # 时间窗口（秒）
+    whitelist: 127.0.0.1,0:0:0:0:0:0:0:1  # IP白名单
+    exclude-paths: /actuator,/health,/favicon.ico  # 排除路径

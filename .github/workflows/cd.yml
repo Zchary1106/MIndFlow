@@ -1,0 +1,424 @@
+name: CD Pipeline
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository }}
+
+jobs:
+  # ==================== Build Docker Images ====================
+  build-images:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      matrix:
+        service:
+          - name: gateway-service
+            context: backend/gateway-service
+            dockerfile: backend/gateway-service/Dockerfile
+          - name: knowledge-qa-service
+            context: backend/knowledge-qa-service
+            dockerfile: backend/knowledge-qa-service/Dockerfile
+          - name: task-scheduler-service
+            context: backend/task-scheduler-service
+            dockerfile: backend/task-scheduler-service/Dockerfile
+          - name: embedding-service
+            context: ai-services/embedding-service
+            dockerfile: ai-services/embedding-service/Dockerfile
+          - name: llm-service
+            context: ai-services/llm-service
+            dockerfile: ai-services/llm-service/Dockerfile
+          - name: admin-portal
+            context: frontend/admin-portal
+            dockerfile: frontend/admin-portal/Dockerfile
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', 'main') }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.service.context }}
+          file: ${{ matrix.service.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_VERSION=${{ github.ref_name }}
+            BUILD_TIME=${{ github.event.head_commit.timestamp }}
+
+  # ==================== Deploy to Staging ====================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: build-images
+    if: github.event.inputs.environment == 'staging' || startsWith(github.ref, 'refs/tags/v')
+    environment:
+      name: staging
+      url: https://staging.enterprise-ai.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.28.0'
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_STAGING }}" | base64 -d > $HOME/.kube/config
+
+      - name: Update image tags
+        run: |
+          cd infrastructure/kubernetes/deployments
+          for file in *.yaml; do
+            sed -i "s|:latest|:${{ github.sha }}|g" "$file"
+          done
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl apply -f infrastructure/kubernetes/configmaps/
+          kubectl apply -f infrastructure/kubernetes/services/
+          kubectl apply -f infrastructure/kubernetes/deployments/
+          kubectl rollout status deployment/gateway-service -n enterprise-ai --timeout=300s
+          kubectl rollout status deployment/knowledge-qa-service -n enterprise-ai --timeout=300s
+
+      - name: Run smoke tests
+        run: |
+          sleep 30
+          curl -f https://staging.enterprise-ai.example.com/health || exit 1
+
+      - name: Notify Slack
+        uses: slackapi/slack-github-action@v1
+        if: always()
+        with:
+          payload: |
+            {
+              "text": "Staging deployment ${{ job.status }}",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Staging Deployment*\nStatus: ${{ job.status }}\nVersion: ${{ github.ref_name }}\nCommit: ${{ github.sha }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ==================== Deploy to Production ====================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build-images, deploy-staging]
+    if: github.event.inputs.environment == 'production' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-'))
+    environment:
+      name: production
+      url: https://enterprise-ai.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > $HOME/.kube/config
+
+      - name: Blue-Green Deployment
+        run: |
+          # Deploy to green environment
+          kubectl apply -f infrastructure/kubernetes/deployments/ -l color=green -n enterprise-ai
+          kubectl rollout status deployment -l color=green -n enterprise-ai --timeout=600s
+          
+          # Switch traffic
+          kubectl patch service gateway-service -n enterprise-ai -p '{"spec":{"selector":{"color":"green"}}}'
+          
+          # Verify
+          sleep 10
+          curl -f https://enterprise-ai.example.com/health
+
+      - name: Notify on success
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "🚀 Production deployment successful!",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Production Deployment Complete*\n✅ Version: ${{ github.ref_name }}\n🔗 <https://enterprise-ai.example.com|View Application>"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ==================== Rollback ====================
+  rollback:
+    name: Rollback Production
+    runs-on: ubuntu-latest
+    if: failure() && needs.deploy-production.result == 'failure'
+    needs: deploy-production
+    environment: production
+
+    steps:
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > $HOME/.kube/config
+
+      - name: Rollback deployment
+        run: |
+          kubectl rollout undo deployment/gateway-service -n enterprise-ai
+          kubectl rollout undo deployment/knowledge-qa-service -n enterprise-ai
+          kubectl rollout undo deployment/task-scheduler-service -n enterprise-ai
+
+      - name: Notify rollback
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "⚠️ Production rollback executed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Production Rollback*\n⚠️ Deployment failed, rolled back to previous version"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ==================== Build & Create GitHub Release ====================
+  create-release:
+    name: Build Packages & Create Release
+    runs-on: ubuntu-latest
+    needs: build-images
+    if: startsWith(github.ref, 'refs/tags/v')
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ========== Build Backend JARs ==========
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Build Backend JARs
+        run: |
+          cd backend
+          mvn clean package -DskipTests -B
+          mkdir -p ../release-assets
+          cp gateway-service/target/*.jar ../release-assets/gateway-service-${{ github.ref_name }}.jar
+          cp knowledge-qa-service/target/*.jar ../release-assets/knowledge-qa-service-${{ github.ref_name }}.jar
+          cp task-scheduler-service/target/*.jar ../release-assets/task-scheduler-service-${{ github.ref_name }}.jar
+
+      # ========== Build Frontend ==========
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: frontend/admin-portal/package-lock.json
+
+      - name: Build Frontend
+        run: |
+          cd frontend/admin-portal
+          npm ci
+          npm run build
+          cd dist
+          zip -r ../../../release-assets/admin-portal-${{ github.ref_name }}.zip .
+
+      # ========== Package AI Services ==========
+      - name: Package AI Services
+        run: |
+          cd ai-services
+          zip -r ../release-assets/embedding-service-${{ github.ref_name }}.zip embedding-service/
+          zip -r ../release-assets/llm-service-${{ github.ref_name }}.zip llm-service/
+
+      # ========== Package Infrastructure ==========
+      - name: Package Infrastructure Configs
+        run: |
+          zip -r release-assets/infrastructure-${{ github.ref_name }}.zip infrastructure/
+          zip -r release-assets/docker-compose-${{ github.ref_name }}.zip infrastructure/docker/
+
+      # ========== Package Full Project ==========
+      - name: Create Full Project Archive
+        run: |
+          zip -r release-assets/mindflow-${{ github.ref_name }}-full.zip \
+            backend/ \
+            frontend/ \
+            ai-services/ \
+            infrastructure/ \
+            docs/ \
+            README.md \
+            QUICKSTART.md \
+            -x "*/node_modules/*" \
+            -x "*/target/*" \
+            -x "*/.git/*" \
+            -x "*/__pycache__/*"
+
+      # ========== Generate Checksums ==========
+      - name: Generate Checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+
+      # ========== Create GitHub Release ==========
+      - name: Generate Release Notes
+        id: release_notes
+        run: |
+          echo "RELEASE_DATE=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
+          
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 🚀 MindFlow ${{ github.ref_name }}
+          body: |
+            ## 📦 MindFlow ${{ github.ref_name }}
+            
+            **发布日期**: ${{ steps.release_notes.outputs.RELEASE_DATE }}
+            
+            ---
+            
+            ### 📥 下载说明
+            
+            | 文件 | 说明 |
+            |------|------|
+            | `mindflow-*-full.zip` | 🌟 **完整项目** (推荐) |
+            | `gateway-service-*.jar` | API 网关服务 |
+            | `knowledge-qa-service-*.jar` | 知识问答服务 |
+            | `task-scheduler-service-*.jar` | 任务调度服务 |
+            | `admin-portal-*.zip` | 前端管理界面 (已构建) |
+            | `embedding-service-*.zip` | Python Embedding 服务 |
+            | `llm-service-*.zip` | Python LLM 服务 |
+            | `infrastructure-*.zip` | K8s/Docker 配置 |
+            | `docker-compose-*.zip` | Docker Compose 快速启动 |
+            
+            ---
+            
+            ### 🚀 快速开始
+            
+            ```bash
+            # 1. 下载完整项目包
+            unzip mindflow-${{ github.ref_name }}-full.zip
+            
+            # 2. 启动基础设施
+            cd infrastructure/docker
+            docker-compose up -d
+            
+            # 3. 运行后端服务
+            java -jar gateway-service-${{ github.ref_name }}.jar
+            java -jar knowledge-qa-service-${{ github.ref_name }}.jar
+            
+            # 4. 访问前端
+            # 解压 admin-portal-*.zip 并部署到 Nginx
+            ```
+            
+            ---
+            
+            ### 🐳 Docker 镜像
+            
+            ```bash
+            docker pull ghcr.io/${{ github.repository }}/gateway-service:${{ github.ref_name }}
+            docker pull ghcr.io/${{ github.repository }}/knowledge-qa-service:${{ github.ref_name }}
+            docker pull ghcr.io/${{ github.repository }}/admin-portal:${{ github.ref_name }}
+            ```
+            
+            ---
+            
+            ### ✅ 校验文件完整性
+            
+            ```bash
+            sha256sum -c SHA256SUMS.txt
+            ```
+            
+          files: |
+            release-assets/*
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Notify Release Success
+        uses: slackapi/slack-github-action@v1
+        if: success()
+        with:
+          payload: |
+            {
+              "text": "🎉 New Release Published!",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*🚀 Release ${{ github.ref_name }} Published*\n\n📦 Download: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

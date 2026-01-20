@@ -1,0 +1,135 @@
+# LLM Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-service
+  namespace: mindflow
+  labels:
+    app: llm-service
+    app.kubernetes.io/name: llm-service
+    app.kubernetes.io/component: ai-service
+    app.kubernetes.io/part-of: mindflow-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: llm-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      containers:
+        - name: llm-service
+          image: mindflow/llm-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: app-secrets
+          env:
+            - name: MODEL_NAME
+              value: "gpt-3.5-turbo"
+            - name: MAX_TOKENS
+              value: "4096"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+---
+# Embedding Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedding-service
+  namespace: mindflow
+  labels:
+    app: embedding-service
+    app.kubernetes.io/name: embedding-service
+    app.kubernetes.io/component: ai-service
+    app.kubernetes.io/part-of: mindflow-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: embedding-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: embedding-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+    spec:
+      containers:
+        - name: embedding-service
+          image: mindflow/embedding-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8001
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: app-secrets
+          env:
+            - name: MODEL_NAME
+              value: "text-embedding-ada-002"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3

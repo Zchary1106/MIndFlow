@@ -1,0 +1,40 @@
+# Kubernetes Namespace for MindFlow Platform
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mindflow
+  labels:
+    app.kubernetes.io/name: mindflow-platform
+    app.kubernetes.io/managed-by: kubectl
+---
+# Resource Quota for the namespace
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: mindflow-quota
+  namespace: mindflow
+spec:
+  hard:
+    requests.cpu: "20"
+    requests.memory: 40Gi
+    limits.cpu: "40"
+    limits.memory: 80Gi
+    pods: "50"
+    services: "20"
+    persistentvolumeclaims: "20"
+---
+# Limit Range for pods
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: mindflow-limits
+  namespace: mindflow
+spec:
+  limits:
+    - default:
+        cpu: "1"
+        memory: 1Gi
+      defaultRequest:
+        cpu: "100m"
+        memory: 256Mi
+      type: Container

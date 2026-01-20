@@ -1,0 +1,167 @@
+# Alertmanager Configuration for MindFlow
+
+global:
+  # SMTP configuration for email alerts
+  smtp_smarthost: 'smtp.example.com:587'
+  smtp_from: 'alertmanager@enterprise-ai.example.com'
+  smtp_auth_username: 'alertmanager@enterprise-ai.example.com'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+  smtp_require_tls: true
+
+  # Slack configuration
+  slack_api_url: '${SLACK_WEBHOOK_URL}'
+
+  # PagerDuty
+  pagerduty_url: 'https://events.pagerduty.com/v2/enqueue'
+
+  # Resolve timeout
+  resolve_timeout: 5m
+
+# Templates
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+# Route tree
+route:
+  # Default receiver
+  receiver: 'default-receiver'
+  
+  # Group alerts
+  group_by: ['alertname', 'severity', 'job']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  # Child routes
+  routes:
+    # Critical alerts -> PagerDuty + Slack + Email
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 10s
+      repeat_interval: 1h
+      continue: true
+
+    # Warning alerts -> Slack + Email
+    - match:
+        severity: warning
+      receiver: 'warning-alerts'
+      group_wait: 1m
+      repeat_interval: 4h
+
+    # Database alerts -> DBA team
+    - match_re:
+        alertname: ^(MySQL|Redis).*
+      receiver: 'database-team'
+      group_by: ['alertname', 'instance']
+
+    # AI Service alerts -> AI team
+    - match_re:
+        job: (embedding|llm)-service
+      receiver: 'ai-team'
+      group_by: ['alertname', 'job']
+
+    # Business alerts -> Product team
+    - match_re:
+        alertname: ^(NoQA|Document|Task).*
+      receiver: 'product-team'
+
+# Inhibition rules
+inhibit_rules:
+  # If service is down, suppress high latency alerts
+  - source_match:
+      alertname: 'ServiceDown'
+    target_match:
+      alertname: 'HighLatency'
+    equal: ['job']
+
+  # If node is down, suppress service alerts
+  - source_match:
+      alertname: 'NodeDown'
+    target_match:
+      severity: 'warning'
+    equal: ['instance']
+
+  # If critical alert exists, suppress warnings for same service
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'job']
+
+# Receivers
+receivers:
+  # Default receiver
+  - name: 'default-receiver'
+    slack_configs:
+      - channel: '#alerts-general'
+        send_resolved: true
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+        actions:
+          - type: button
+            text: 'View in Grafana'
+            url: 'https://grafana.enterprise-ai.example.com'
+          - type: button
+            text: 'Runbook'
+            url: 'https://wiki.enterprise-ai.example.com/runbooks'
+
+  # Critical alerts
+  - name: 'critical-alerts'
+    pagerduty_configs:
+      - service_key: '${PAGERDUTY_SERVICE_KEY}'
+        severity: critical
+        description: '{{ template "pagerduty.description" . }}'
+        details:
+          firing: '{{ template "pagerduty.firing" . }}'
+          num_firing: '{{ .Alerts.Firing | len }}'
+    slack_configs:
+      - channel: '#alerts-critical'
+        send_resolved: true
+        color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+        title: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        text: '{{ template "slack.text" . }}'
+    email_configs:
+      - to: 'oncall@enterprise-ai.example.com'
+        send_resolved: true
+        html: '{{ template "email.html" . }}'
+
+  # Warning alerts
+  - name: 'warning-alerts'
+    slack_configs:
+      - channel: '#alerts-warning'
+        send_resolved: true
+        color: '{{ if eq .Status "firing" }}warning{{ else }}good{{ end }}'
+        title: '⚠️ WARNING: {{ .GroupLabels.alertname }}'
+        text: '{{ template "slack.text" . }}'
+    email_configs:
+      - to: 'devops@enterprise-ai.example.com'
+        send_resolved: true
+
+  # Database team
+  - name: 'database-team'
+    slack_configs:
+      - channel: '#team-database'
+        send_resolved: true
+        title: '🗄️ Database Alert: {{ .GroupLabels.alertname }}'
+        text: '{{ template "slack.text" . }}'
+    email_configs:
+      - to: 'dba@enterprise-ai.example.com'
+
+  # AI team
+  - name: 'ai-team'
+    slack_configs:
+      - channel: '#team-ai'
+        send_resolved: true
+        title: '🤖 AI Service Alert: {{ .GroupLabels.alertname }}'
+        text: '{{ template "slack.text" . }}'
+    email_configs:
+      - to: 'ai-team@enterprise-ai.example.com'
+
+  # Product team
+  - name: 'product-team'
+    slack_configs:
+      - channel: '#team-product'
+        send_resolved: true
+        title: '📊 Business Alert: {{ .GroupLabels.alertname }}'
+        text: '{{ template "slack.text" . }}'

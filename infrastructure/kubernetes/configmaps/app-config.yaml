@@ -1,0 +1,93 @@
+# Application Configuration ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: mindflow
+  labels:
+    app.kubernetes.io/name: mindflow-platform
+    app.kubernetes.io/component: config
+data:
+  # Spring Cloud Configuration
+  SPRING_PROFILES_ACTIVE: "prod"
+  SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: "nacos:8848"
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: "nacos:8848"
+  
+  # Database Configuration
+  MYSQL_HOST: "mysql"
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: "enterprise_ai"
+  
+  # Redis Configuration
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  
+  # RabbitMQ Configuration
+  RABBITMQ_HOST: "rabbitmq"
+  RABBITMQ_PORT: "5672"
+  
+  # MinIO Configuration
+  MINIO_ENDPOINT: "http://minio:9000"
+  MINIO_BUCKET: "documents"
+  
+  # Milvus Configuration
+  MILVUS_HOST: "milvus"
+  MILVUS_PORT: "19530"
+  
+  # AI Services Configuration
+  LLM_SERVICE_URL: "http://llm-service:8000"
+  EMBEDDING_SERVICE_URL: "http://embedding-service:8001"
+  
+  # Logging Configuration
+  LOGGING_LEVEL_ROOT: "INFO"
+  LOGGING_LEVEL_COM_ENTERPRISE: "DEBUG"
+---
+# Frontend Configuration ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  namespace: mindflow
+  labels:
+    app.kubernetes.io/name: mindflow-platform
+    app.kubernetes.io/component: frontend-config
+data:
+  nginx.conf: |
+    server {
+        listen 80;
+        server_name localhost;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # Gzip compression
+        gzip on;
+        gzip_types text/plain text/css application/json application/javascript text/xml application/xml;
+
+        # API proxy
+        location /api/ {
+            proxy_pass http://gateway-service:8080/;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 60s;
+            proxy_read_timeout 60s;
+        }
+
+        # Static files
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+
+        # Cache static assets
+        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
+
+        # Health check
+        location /health {
+            return 200 'OK';
+            add_header Content-Type text/plain;
+        }
+    }

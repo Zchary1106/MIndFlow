@@ -1,0 +1,119 @@
+# Gateway Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-service
+  namespace: mindflow
+  labels:
+    app: gateway-service
+    app.kubernetes.io/name: gateway-service
+    app.kubernetes.io/component: gateway
+spec:
+  type: ClusterIP
+  selector:
+    app: gateway-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+---
+# Knowledge QA Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: knowledge-qa-service
+  namespace: mindflow
+  labels:
+    app: knowledge-qa-service
+    app.kubernetes.io/name: knowledge-qa-service
+    app.kubernetes.io/component: knowledge-qa
+spec:
+  type: ClusterIP
+  selector:
+    app: knowledge-qa-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+      protocol: TCP
+---
+# Task Scheduler Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-scheduler-service
+  namespace: mindflow
+  labels:
+    app: task-scheduler-service
+    app.kubernetes.io/name: task-scheduler-service
+    app.kubernetes.io/component: task-scheduler
+spec:
+  type: ClusterIP
+  selector:
+    app: task-scheduler-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
+      protocol: TCP
+---
+# LLM Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-service
+  namespace: mindflow
+  labels:
+    app: llm-service
+    app.kubernetes.io/name: llm-service
+    app.kubernetes.io/component: ai-service
+spec:
+  type: ClusterIP
+  selector:
+    app: llm-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+---
+# Embedding Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: embedding-service
+  namespace: mindflow
+  labels:
+    app: embedding-service
+    app.kubernetes.io/name: embedding-service
+    app.kubernetes.io/component: ai-service
+spec:
+  type: ClusterIP
+  selector:
+    app: embedding-service
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+      protocol: TCP
+---
+# Admin Portal
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin-portal
+  namespace: mindflow
+  labels:
+    app: admin-portal
+    app.kubernetes.io/name: admin-portal
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: admin-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP

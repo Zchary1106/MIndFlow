@@ -1,0 +1,47 @@
+# Pod Disruption Budget for Gateway Service
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-service-pdb
+  namespace: mindflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: gateway-service
+---
+# Pod Disruption Budget for Knowledge QA Service
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: knowledge-qa-service-pdb
+  namespace: mindflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: knowledge-qa-service
+---
+# Pod Disruption Budget for Task Scheduler Service
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: task-scheduler-service-pdb
+  namespace: mindflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: task-scheduler-service
+---
+# Pod Disruption Budget for Admin Portal
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: admin-portal-pdb
+  namespace: mindflow
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: admin-portal

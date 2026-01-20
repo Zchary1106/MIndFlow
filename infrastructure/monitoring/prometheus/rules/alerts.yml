@@ -1,0 +1,261 @@
+# Prometheus Alert Rules for MindFlow
+
+groups:
+  # ==================== Service Health Alerts ====================
+  - name: service_health
+    interval: 30s
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "{{ $labels.job }} has been down for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) by (job)
+          / sum(rate(http_server_requests_seconds_count[5m])) by (job) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate on {{ $labels.job }}"
+          description: "Error rate is {{ $value | humanizePercentage }} (>5%) for {{ $labels.job }}"
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[5m])) by (le, job)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High latency on {{ $labels.job }}"
+          description: "95th percentile latency is {{ $value | humanizeDuration }} for {{ $labels.job }}"
+
+      - alert: ServiceRestarted
+        expr: changes(process_start_time_seconds[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Service {{ $labels.job }} restarted"
+          description: "{{ $labels.job }} has restarted in the last 10 minutes"
+
+  # ==================== Resource Alerts ====================
+  - name: resources
+    interval: 30s
+    rules:
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | humanize }}% on {{ $labels.instance }}"
+
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | humanize }}% on {{ $labels.instance }}"
+
+      - alert: DiskSpaceLow
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!="tmpfs"} / node_filesystem_size_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value | humanize }}% on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+
+      - alert: DiskSpaceCritical
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!="tmpfs"} / node_filesystem_size_bytes)) * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical disk space on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value | humanize }}% on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+
+      - alert: JVMHeapHigh
+        expr: |
+          jvm_memory_used_bytes{area="heap"} / jvm_memory_max_bytes{area="heap"} > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High JVM heap usage on {{ $labels.job }}"
+          description: "JVM heap usage is {{ $value | humanizePercentage }} on {{ $labels.job }}"
+
+  # ==================== Database Alerts ====================
+  - name: database
+    interval: 30s
+    rules:
+      - alert: MySQLDown
+        expr: mysql_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MySQL is down"
+          description: "MySQL database is not responding"
+
+      - alert: MySQLHighConnections
+        expr: |
+          mysql_global_status_threads_connected / mysql_global_variables_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL connections high"
+          description: "MySQL connection usage is {{ $value | humanizePercentage }}"
+
+      - alert: MySQLSlowQueries
+        expr: |
+          rate(mysql_global_status_slow_queries[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL slow queries detected"
+          description: "{{ $value | humanize }} slow queries per second"
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Redis cache is not responding"
+
+      - alert: RedisHighMemory
+        expr: |
+          redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory high"
+          description: "Redis memory usage is {{ $value | humanizePercentage }}"
+
+  # ==================== Message Queue Alerts ====================
+  - name: message_queue
+    interval: 30s
+    rules:
+      - alert: RabbitMQDown
+        expr: rabbitmq_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "RabbitMQ is down"
+          description: "RabbitMQ is not responding"
+
+      - alert: RabbitMQQueueBacklog
+        expr: |
+          rabbitmq_queue_messages > 10000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ queue backlog"
+          description: "Queue {{ $labels.queue }} has {{ $value | humanize }} messages"
+
+      - alert: RabbitMQDeadLetterQueue
+        expr: |
+          rabbitmq_queue_messages{queue=~".*dead.*|.*dlq.*"} > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead letter queue growing"
+          description: "DLQ {{ $labels.queue }} has {{ $value | humanize }} messages"
+
+  # ==================== AI Service Alerts ====================
+  - name: ai_services
+    interval: 30s
+    rules:
+      - alert: EmbeddingServiceDown
+        expr: up{job="embedding-service"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Embedding service is down"
+          description: "AI Embedding service is not responding"
+
+      - alert: LLMServiceDown
+        expr: up{job="llm-service"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LLM service is down"
+          description: "AI LLM service is not responding"
+
+      - alert: AIServiceHighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(ai_request_duration_seconds_bucket[5m])) by (le, job)) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High AI service latency"
+          description: "95th percentile latency is {{ $value | humanizeDuration }} for {{ $labels.job }}"
+
+      - alert: AIServiceHighErrorRate
+        expr: |
+          sum(rate(ai_request_total{status="error"}[5m])) by (job)
+          / sum(rate(ai_request_total[5m])) by (job) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High AI service error rate"
+          description: "Error rate is {{ $value | humanizePercentage }} for {{ $labels.job }}"
+
+  # ==================== Business Alerts ====================
+  - name: business
+    interval: 1m
+    rules:
+      - alert: NoQARequests
+        expr: |
+          sum(rate(qa_requests_total[30m])) == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No QA requests in 30 minutes"
+          description: "No question-answer requests have been processed in the last 30 minutes"
+
+      - alert: DocumentProcessingFailed
+        expr: |
+          sum(rate(document_processing_failures_total[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Document processing failures"
+          description: "{{ $value | humanize }} document processing failures per second"
+
+      - alert: TaskExecutionFailureRate
+        expr: |
+          sum(rate(task_execution_total{status="FAILED"}[1h])) 
+          / sum(rate(task_execution_total[1h])) > 0.2
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High task failure rate"
+          description: "Task failure rate is {{ $value | humanizePercentage }}"

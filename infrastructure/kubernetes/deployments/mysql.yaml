@@ -1,0 +1,166 @@
+# MySQL StatefulSet with persistent storage
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: mindflow
+  labels:
+    app: mysql
+    app.kubernetes.io/name: mysql
+    app.kubernetes.io/component: database
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: MYSQL_PASSWORD
+            - name: MYSQL_DATABASE
+              value: enterprise_ai
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+            - name: mysql-initdb
+              mountPath: /docker-entrypoint-initdb.d
+          livenessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "localhost"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command: ["mysql", "-h", "localhost", "-e", "SELECT 1"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: mysql-initdb
+          configMap:
+            name: mysql-initdb
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard
+        resources:
+          requests:
+            storage: 20Gi
+---
+# MySQL Init ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-initdb
+  namespace: mindflow
+data:
+  init.sql: |
+    -- Create databases
+    CREATE DATABASE IF NOT EXISTS enterprise_ai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    CREATE DATABASE IF NOT EXISTS quartz CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    
+    USE enterprise_ai;
+    
+    -- Documents table
+    CREATE TABLE IF NOT EXISTS documents (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        original_name VARCHAR(255),
+        file_path VARCHAR(512),
+        file_size BIGINT,
+        file_type VARCHAR(50),
+        status VARCHAR(20) DEFAULT 'PENDING',
+        chunk_count INT DEFAULT 0,
+        error_message TEXT,
+        created_by VARCHAR(100),
+        created_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        deleted TINYINT DEFAULT 0,
+        INDEX idx_status (status),
+        INDEX idx_created_time (created_time)
+    ) ENGINE=InnoDB;
+    
+    -- QA History table
+    CREATE TABLE IF NOT EXISTS qa_history (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        session_id VARCHAR(64),
+        question TEXT NOT NULL,
+        answer TEXT,
+        document_ids VARCHAR(512),
+        relevance_score DECIMAL(5,4),
+        response_time BIGINT,
+        feedback VARCHAR(20),
+        user_id VARCHAR(100),
+        created_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_session_id (session_id),
+        INDEX idx_user_id (user_id),
+        INDEX idx_created_time (created_time)
+    ) ENGINE=InnoDB;
+    
+    -- Tasks table
+    CREATE TABLE IF NOT EXISTS tasks (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        description VARCHAR(500),
+        job_class VARCHAR(255) NOT NULL,
+        job_group VARCHAR(100) DEFAULT 'DEFAULT',
+        cron_expression VARCHAR(100),
+        job_data TEXT,
+        status VARCHAR(20) DEFAULT 'CREATED',
+        retry_count INT DEFAULT 3,
+        retry_interval INT DEFAULT 60,
+        timeout INT DEFAULT 3600,
+        start_time DATETIME,
+        end_time DATETIME,
+        last_execution_time DATETIME,
+        next_execution_time DATETIME,
+        created_by VARCHAR(100),
+        created_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        deleted TINYINT DEFAULT 0,
+        INDEX idx_status (status),
+        INDEX idx_job_group (job_group)
+    ) ENGINE=InnoDB;
+    
+    -- Task Executions table
+    CREATE TABLE IF NOT EXISTS task_executions (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        task_id BIGINT NOT NULL,
+        status VARCHAR(20) DEFAULT 'RUNNING',
+        start_time DATETIME,
+        end_time DATETIME,
+        duration BIGINT,
+        result TEXT,
+        error_message TEXT,
+        retry_count INT DEFAULT 0,
+        server_ip VARCHAR(50),
+        created_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_task_id (task_id),
+        INDEX idx_status (status),
+        INDEX idx_start_time (start_time),
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB;

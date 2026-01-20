@@ -1,0 +1,176 @@
+# ==========================================
+# MindFlow - 开发环境配置
+# ==========================================
+# 专为本地开发优化，资源占用更少
+# 使用方式: docker-compose -f docker-compose.dev.yml up -d
+
+version: '3.8'
+
+services:
+  # ==================== 核心服务 (必需) ====================
+
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: dev-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: mindflow
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - dev-mysql-data:/var/lib/mysql
+      - ../scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --max_connections=100
+      --innodb_buffer_pool_size=256M
+    networks:
+      - dev-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: dev-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --requirepass redis123 --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - dev-redis-data:/data
+    networks:
+      - dev-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis123", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ==================== 可选服务 (按需启动) ====================
+
+  # Nacos 服务注册中心 (如果不用微服务发现可以不启动)
+  nacos:
+    image: nacos/nacos-server:v2.2.3
+    container_name: dev-nacos
+    environment:
+      MODE: standalone
+      SPRING_DATASOURCE_PLATFORM: mysql
+      MYSQL_SERVICE_HOST: mysql
+      MYSQL_SERVICE_DB_NAME: nacos_config
+      MYSQL_SERVICE_USER: root
+      MYSQL_SERVICE_PASSWORD: root123
+      JVM_XMS: 256m
+      JVM_XMX: 256m
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - dev-network
+    profiles:
+      - full
+
+  # RabbitMQ 消息队列 (异步任务需要)
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: dev-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - dev-rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - dev-network
+    profiles:
+      - full
+
+  # MinIO 对象存储 (文档上传需要)
+  minio:
+    image: minio/minio:latest
+    container_name: dev-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - dev-minio-data:/data
+    networks:
+      - dev-network
+
+  # ==================== 向量数据库 (AI 搜索需要) ====================
+
+  # Etcd (Milvus 依赖)
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: dev-etcd
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: 1000
+      ETCD_QUOTA_BACKEND_BYTES: 4294967296
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    ports:
+      - "2379:2379"
+    volumes:
+      - dev-etcd-data:/etcd
+    networks:
+      - dev-network
+    profiles:
+      - ai
+
+  # Milvus 向量数据库
+  milvus:
+    image: milvusdb/milvus:v2.3.3
+    container_name: dev-milvus
+    command: milvus run standalone
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      - etcd
+      - minio
+    volumes:
+      - dev-milvus-data:/var/lib/milvus
+    networks:
+      - dev-network
+    profiles:
+      - ai
+
+# ==================== 数据卷 ====================
+volumes:
+  dev-mysql-data:
+    driver: local
+  dev-redis-data:
+    driver: local
+  dev-rabbitmq-data:
+    driver: local
+  dev-minio-data:
+    driver: local
+  dev-etcd-data:
+    driver: local
+  dev-milvus-data:
+    driver: local
+
+# ==================== 网络 ====================
+networks:
+  dev-network:
+    driver: bridge

@@ -1,0 +1,997 @@
+openapi: 3.0.3
+info:
+  title: MindFlow API
+  description: |
+    MindFlow AI 知识库问答平台 API 文档
+    
+    ## 认证方式
+    
+    所有 API 请求（除登录和注册外）需要在 Header 中携带 JWT Token：
+    ```
+    Authorization: Bearer <your-token>
+    ```
+    
+    ## 通用响应格式
+    
+    ```json
+    {
+      "code": 200,
+      "message": "success",
+      "data": { ... },
+      "timestamp": 1704355200000
+    }
+    ```
+    
+    ## 错误码说明
+    
+    | Code | 说明 |
+    |------|------|
+    | 200 | 成功 |
+    | 400 | 请求参数错误 |
+    | 401 | 未授权 |
+    | 403 | 禁止访问 |
+    | 404 | 资源不存在 |
+    | 500 | 服务器内部错误 |
+    
+  version: 1.0.0
+  contact:
+    name: Enterprise AI Team
+    email: support@enterprise-ai.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8000/api
+    description: 本地开发环境
+  - url: https://api.enterprise-ai.example.com/api
+    description: 生产环境
+
+tags:
+  - name: 认证
+    description: 用户认证相关接口
+  - name: 文档管理
+    description: 知识库文档上传、查询、删除
+  - name: 智能问答
+    description: AI 问答相关接口
+  - name: 任务调度
+    description: 定时任务管理
+  - name: 用户管理
+    description: 用户信息管理
+  - name: 系统管理
+    description: 系统配置和监控
+
+paths:
+  # ==================== 认证接口 ====================
+  /auth/login:
+    post:
+      tags:
+        - 认证
+      summary: 用户登录
+      description: 使用用户名和密码登录，获取 JWT Token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: admin
+              password: admin123
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: 用户名或密码错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/register:
+    post:
+      tags:
+        - 认证
+      summary: 用户注册
+      description: 创建新用户账号
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '200':
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: 用户名已存在或参数错误
+
+  /auth/logout:
+    post:
+      tags:
+        - 认证
+      summary: 用户登出
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 登出成功
+
+  /auth/refresh:
+    post:
+      tags:
+        - 认证
+      summary: 刷新 Token
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Token 刷新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+
+  # ==================== 文档管理接口 ====================
+  /documents:
+    get:
+      tags:
+        - 文档管理
+      summary: 获取文档列表
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: keyword
+          in: query
+          description: 搜索关键词
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 文档状态
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListResponse'
+
+  /documents/upload:
+    post:
+      tags:
+        - 文档管理
+      summary: 上传文档
+      description: |
+        上传文档到知识库，支持的格式：
+        - PDF (.pdf)
+        - Word (.doc, .docx)
+        - Excel (.xls, .xlsx)
+        - 文本 (.txt, .md)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+                - title
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 文档文件
+                title:
+                  type: string
+                  description: 文档标题
+                description:
+                  type: string
+                  description: 文档描述
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  description: 文档标签
+      responses:
+        '200':
+          description: 上传成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentResponse'
+        '400':
+          description: 文件格式不支持或参数错误
+
+  /documents/{id}:
+    get:
+      tags:
+        - 文档管理
+      summary: 获取文档详情
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentResponse'
+        '404':
+          description: 文档不存在
+
+    delete:
+      tags:
+        - 文档管理
+      summary: 删除文档
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 删除成功
+        '404':
+          description: 文档不存在
+
+  # ==================== 智能问答接口 ====================
+  /qa/ask:
+    post:
+      tags:
+        - 智能问答
+      summary: 智能问答
+      description: 基于知识库回答用户问题
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QARequest'
+            example:
+              question: "什么是人工智能？"
+              topK: 5
+              model: "claude-3-sonnet"
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QAResponse'
+
+  /qa/stream:
+    post:
+      tags:
+        - 智能问答
+      summary: 流式问答 (SSE)
+      description: |
+        使用 Server-Sent Events 实时返回 AI 回答
+        
+        客户端示例：
+        ```javascript
+        const eventSource = new EventSource('/api/qa/stream?question=xxx');
+        eventSource.onmessage = (event) => {
+          console.log(event.data);
+        };
+        ```
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QARequest'
+      responses:
+        '200':
+          description: SSE 流式响应
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /qa/history:
+    get:
+      tags:
+        - 智能问答
+      summary: 获取问答历史
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QAHistoryResponse'
+
+  /qa/conversation/{conversationId}:
+    get:
+      tags:
+        - 智能问答
+      summary: 获取会话详情
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功
+
+    delete:
+      tags:
+        - 智能问答
+      summary: 删除会话
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 删除成功
+
+  # ==================== 任务调度接口 ====================
+  /tasks:
+    get:
+      tags:
+        - 任务调度
+      summary: 获取任务列表
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: size
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, RUNNING, COMPLETED, FAILED, CANCELLED]
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+
+    post:
+      tags:
+        - 任务调度
+      summary: 创建任务
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreateRequest'
+      responses:
+        '200':
+          description: 创建成功
+
+  /tasks/{id}:
+    get:
+      tags:
+        - 任务调度
+      summary: 获取任务详情
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功
+
+    delete:
+      tags:
+        - 任务调度
+      summary: 删除任务
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 删除成功
+
+  /tasks/{id}/execute:
+    post:
+      tags:
+        - 任务调度
+      summary: 立即执行任务
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 执行成功
+
+  /tasks/{id}/pause:
+    post:
+      tags:
+        - 任务调度
+      summary: 暂停任务
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 暂停成功
+
+  /tasks/{id}/resume:
+    post:
+      tags:
+        - 任务调度
+      summary: 恢复任务
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 恢复成功
+
+  # ==================== 用户管理接口 ====================
+  /users/me:
+    get:
+      tags:
+        - 用户管理
+      summary: 获取当前用户信息
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+
+    put:
+      tags:
+        - 用户管理
+      summary: 更新当前用户信息
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+
+  /users/me/password:
+    put:
+      tags:
+        - 用户管理
+      summary: 修改密码
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - oldPassword
+                - newPassword
+              properties:
+                oldPassword:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 6
+      responses:
+        '200':
+          description: 修改成功
+        '400':
+          description: 原密码错误
+
+  # ==================== 系统管理接口 ====================
+  /system/stats:
+    get:
+      tags:
+        - 系统管理
+      summary: 获取系统统计数据
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatsResponse'
+
+  /system/health:
+    get:
+      tags:
+        - 系统管理
+      summary: 健康检查
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # ==================== 请求模型 ====================
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          minLength: 6
+
+    RegisterRequest:
+      type: object
+      required:
+        - username
+        - password
+        - email
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          minLength: 6
+        email:
+          type: string
+          format: email
+        nickname:
+          type: string
+
+    QARequest:
+      type: object
+      required:
+        - question
+      properties:
+        question:
+          type: string
+          description: 用户问题
+          minLength: 1
+          maxLength: 2000
+        conversationId:
+          type: string
+          description: 会话ID（多轮对话）
+        topK:
+          type: integer
+          description: 检索文档数量
+          default: 5
+          minimum: 1
+          maximum: 20
+        model:
+          type: string
+          description: AI 模型
+          enum: [claude-3-sonnet, claude-3-opus, gpt-4, gpt-3.5-turbo]
+          default: claude-3-sonnet
+
+    TaskCreateRequest:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+          description: 任务名称
+        description:
+          type: string
+          description: 任务描述
+        type:
+          type: string
+          enum: [SCHEDULED, IMMEDIATE, WORKFLOW]
+          description: 任务类型
+        schedule:
+          type: string
+          description: Cron 表达式 (SCHEDULED 类型必填)
+          example: "0 0 9 * * ?"
+        config:
+          type: object
+          description: 任务配置
+
+    UserUpdateRequest:
+      type: object
+      properties:
+        nickname:
+          type: string
+        email:
+          type: string
+          format: email
+        avatar:
+          type: string
+
+    # ==================== 响应模型 ====================
+    ApiResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+        timestamp:
+          type: integer
+          format: int64
+
+    ErrorResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            type: string
+        timestamp:
+          type: integer
+          format: int64
+
+    LoginResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          example: 200
+        message:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            token:
+              type: string
+              description: JWT Token
+            user:
+              $ref: '#/components/schemas/User'
+            expiresIn:
+              type: integer
+              description: Token 过期时间（秒）
+
+    DocumentResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          $ref: '#/components/schemas/Document'
+
+    DocumentListResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Document'
+            total:
+              type: integer
+            page:
+              type: integer
+            size:
+              type: integer
+
+    QAResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          type: object
+          properties:
+            answer:
+              type: string
+              description: AI 回答
+            sources:
+              type: array
+              description: 引用来源
+              items:
+                type: object
+                properties:
+                  documentId:
+                    type: string
+                  title:
+                    type: string
+                  content:
+                    type: string
+                  score:
+                    type: number
+            conversationId:
+              type: string
+            tokensUsed:
+              type: integer
+
+    QAHistoryResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/QAHistory'
+            total:
+              type: integer
+
+    TaskListResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Task'
+            total:
+              type: integer
+
+    UserResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          $ref: '#/components/schemas/User'
+
+    SystemStatsResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        data:
+          type: object
+          properties:
+            totalDocuments:
+              type: integer
+            totalQuestions:
+              type: integer
+            totalUsers:
+              type: integer
+            totalTasks:
+              type: integer
+            todayQuestions:
+              type: integer
+            avgResponseTime:
+              type: number
+
+    # ==================== 实体模型 ====================
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        nickname:
+          type: string
+        avatar:
+          type: string
+        role:
+          type: string
+          enum: [ADMIN, USER]
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, BANNED]
+        createdAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type: string
+          format: date-time
+
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+        fileType:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+        tags:
+          type: array
+          items:
+            type: string
+        chunkCount:
+          type: integer
+          description: 分块数量
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+
+    QAHistory:
+      type: object
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        answer:
+          type: string
+        conversationId:
+          type: string
+        model:
+          type: string
+        tokensUsed:
+          type: integer
+        responseTime:
+          type: integer
+          description: 响应时间(ms)
+        createdAt:
+          type: string
+          format: date-time
+        userId:
+          type: string
+
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [SCHEDULED, IMMEDIATE, WORKFLOW]
+        status:
+          type: string
+          enum: [PENDING, RUNNING, COMPLETED, FAILED, CANCELLED]
+        schedule:
+          type: string
+        lastRunAt:
+          type: string
+          format: date-time
+        nextRunAt:
+          type: string
+          format: date-time
+        config:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

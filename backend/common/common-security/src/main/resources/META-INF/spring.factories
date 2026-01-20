@@ -1,0 +1,3 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+  com.enterprise.common.security.config.SecurityConfig,\
+  com.enterprise.common.security.handler.SecurityExceptionHandler
